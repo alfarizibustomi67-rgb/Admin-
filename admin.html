@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SalNew Admin Panel</title>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+        import { getDatabase, ref, onValue, get, update, push } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyCbJjwhgy_zZAfmUKTWez1aH4wE2icA6dg",
+            authDomain: "salnew.firebaseapp.com",
+            databaseURL: "https://salnew-default-rtdb.firebaseio.com",
+            projectId: "salnew",
+            storageBucket: "salnew.firebasestorage.app",
+            messagingSenderId: "542817424491",
+            appId: "1:542817424491:web:d04abd155d47cb29c8cd2e"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getDatabase(app);
+
+        // Daftar User yang dikontrol
+        const userList = [
+            { name: "Tomi", phone: "081212" },
+            { name: "PW", phone: "085555" },
+            { name: "T", phone: "087878" }
+        ];
+
+        window.onload = () => {
+            const container = document.getElementById('admin-list');
+            userList.forEach(user => {
+                const userRef = ref(db, 'users/' + user.phone);
+                onValue(userRef, (snap) => {
+                    const data = snap.val() || { saldo: 0, status: 'offline' };
+                    renderCard(user.name, user.phone, data.saldo, data.status);
+                });
+            });
+        };
+
+        function renderCard(name, phone, saldo, status) {
+            let card = document.getElementById('card-' + phone);
+            const isOnline = status === 'online';
+            
+            const content = `
+                <div class="card-user" id="card-${phone}">
+                    <div class="card-header">
+                        <div>
+                            <div class="u-name">${name}</div>
+                            <div class="u-phone">${phone}</div>
+                        </div>
+                        <div class="status-badge ${isOnline ? 'online' : 'offline'}">
+                            ${isOnline ? 'ONLINE' : 'OFFLINE'}
+                        </div>
+                    </div>
+                    <div class="u-saldo">Rp ${saldo.toLocaleString('id-ID')}</div>
+                    <div class="u-actions">
+                        <button class="btn btn-topup" onclick="processAdmin('${phone}', 'TOPUP')">TOP UP</button>
+                        <button class="btn btn-kurang" onclick="processAdmin('${phone}', 'KURANG')">KURANGI</button>
+                        <button class="btn btn-reset" onclick="processAdmin('${phone}', 'RESET')">RESET</button>
+                    </div>
+                </div>
+            `;
+
+            if (card) {
+                card.outerHTML = content;
+            } else {
+                document.getElementById('admin-list').innerHTML += content;
+            }
+        }
+
+        window.processAdmin = async (phone, action) => {
+            const userRef = ref(db, 'users/' + phone);
+            const snap = await get(userRef);
+            let currentSaldo = snap.val()?.saldo || 0;
+            let newSaldo = 0;
+
+            if (action === 'RESET') {
+                const confirm = await Swal.fire({
+                    title: 'Reset Saldo?',
+                    text: "Saldo akan kembali ke 0!",
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonColor: '#ef4444'
+                });
+                if (!confirm.isConfirmed) return;
+                newSaldo = 0;
+            } else {
+                const { value: val } = await Swal.fire({
+                    title: action === 'TOPUP' ? 'Tambah Saldo' : 'Kurangi Saldo',
+                    input: 'number',
+                    inputPlaceholder: 'Masukkan Nominal...',
+                    showCancelButton: true
+                });
+                if (!val) return;
+                newSaldo = action === 'TOPUP' ? currentSaldo + parseInt(val) : currentSaldo - parseInt(val);
+            }
+
+            await update(userRef, { saldo: newSaldo });
+            push(ref(db, 'history/' + phone), {
+                type: action === 'TOPUP' ? 'MASUK' : 'KELUAR',
+                amt: 0,
+                date: new Date().toLocaleString(),
+                note: 'ACTION BY ADMIN'
+            });
+            Swal.fire('Berhasil!', 'Database SalNew Terupdate', 'success');
+        };
+    </script>
+    <style>
+        body { background: #0f172a; color: #f8fafc; font-family: -apple-system, sans-serif; padding: 20px; }
+        .title { text-align: center; font-weight: 900; font-size: 24px; margin-bottom: 30px; color: #3b82f6; }
+        .card-user { background: #1e293b; border-radius: 20px; padding: 20px; margin-bottom: 15px; border: 1px solid #334155; }
+        .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
+        .u-name { font-weight: 800; font-size: 18px; }
+        .u-phone { font-size: 12px; color: #94a3b8; }
+        .status-badge { padding: 4px 10px; border-radius: 8px; font-size: 10px; font-weight: 800; }
+        .online { background: #065f46; color: #34d399; }
+        .offline { background: #7f1d1d; color: #f87171; }
+        .u-saldo { font-size: 28px; font-weight: 900; color: #10b981; margin-bottom: 20px; }
+        .u-actions { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+        .btn { border: none; padding: 12px 5px; border-radius: 12px; font-weight: 800; font-size: 10px; cursor: pointer; transition: 0.2s; }
+        .btn-topup { background: #3b82f6; color: white; }
+        .btn-kurang { background: #f59e0b; color: white; }
+        .btn-reset { background: #ef4444; color: white; }
+        .btn:active { transform: scale(0.95); }
+    </style>
+</head>
+<body>
+    <div class="title">SALNEW <span style="color:white">PANEL</span></div>
+    <div id="admin-list"></div>
+</body>
+</html>
